@@ -47,6 +47,20 @@ A simple yet powerful chatbot that leverages the OpenRouter API for various lang
     pip install -r requirements.txt
     ```
 
+## Testing
+
+We include a small test suite that exercises core chatbot commands (`/change`, `/save`, `/load`, `/clear`). Tests are designed to run offline using `pytest` and pytest fixtures such as `tmp_path` and `monkeypatch`.
+
+Run the tests locally:
+
+```powershell
+python -m pytest -q
+```
+
+Notes:
+- Tests mock network calls and don't perform real API requests. They also use `tmp_path` to avoid touching your local files.
+- If you add new features, please add corresponding tests under the `tests/` folder.
+
 5.  **Set up your OpenRouter API Key:**
     Create a `.env` file in the root directory of the project and add your OpenRouter API key:
     ```
