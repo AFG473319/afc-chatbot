@@ -8,67 +8,76 @@ from rich.markdown import Markdown
 from rich.live import Live
 
 
-def handle_command(user_input, messages, model, reasoning):
-    user_input = user_input[1:]
+def handle_command(user_input, messages, model, reasoning, headers):
+    """
+    Handle slash commands. Returns (messages, model, reasoning).
+    """
+    user_input = user_input[1:].strip()
 
-
-    if user_input.strip().startswith('change'):
-        if user_input.replace('change', '').strip():
-            model = user_input[6:].strip()
+    if user_input.startswith('change'):
+        parts = user_input.split(None, 1)
+        if len(parts) > 1 and parts[1].strip():
+            model = parts[1].strip()
             while True:
-                is_reasoning = input(f"Is {model} a reasoning model?(yes/no): ").lower()
-                if is_reasoning == 'yes':
+                is_reasoning = input(f"Is {model} a reasoning model?(yes/no): ").strip().lower()
+                if is_reasoning in ('yes', 'y'):
                     reasoning = True
                     break
-                elif is_reasoning == 'no':
+                elif is_reasoning in ('no', 'n'):
                     reasoning = False
                     break
                 elif is_reasoning == 'exit':
                     exit(1)
                 else:
                     print("Enter yes or no please.")
-
         else:
             print("Enter a model name please.")
 
-    if user_input == 'clear':
+    elif user_input == 'clear':
         messages = []
 
-
-    if user_input == 'save':
-                # Save conversation with an AI-generated title
+    elif user_input == 'save':
+        if not messages:
+            print("No conversation to save.")
+        else:
+            conversation_text = "\n".join(f"{m['role']}: {m['content']}" for m in messages)
             title_prompt = [
                 {"role": "system", "content": "You are an assistant that creates titles for conversations. Given the conversation history, provide a concise, descriptive title in a maximum of six words."},
-                {"role": "user", "content": f"Conversation:\n{'\n'.join([f'{m['role']}: {m['content']}' for m in messages])}\n\nPlease provide only the title, nothing else."}
+                {"role": "user", "content": f"Conversation:\n{conversation_text}\n\nPlease provide only the title, nothing else."}
             ]
-            title_response = requests.post(
-                url="https://openrouter.ai/api/v1/chat/completions",
-                headers=headers,
-                json={
-                    "model": model,
-                    "messages": title_prompt,
-                    "stream": False
-                }
-            )
-            if title_response.status_code == 200:
-                try:
-                    result = title_response.json()
-                    ai_title = result.get('choices', [{}])[0].get('message', {}).get('content', '').strip()
-                    if not ai_title:
+            try:
+                title_response = requests.post(
+                    url="https://openrouter.ai/api/v1/chat/completions",
+                    headers=headers,
+                    json={
+                        "model": model,
+                        "messages": title_prompt,
+                        "stream": False
+                    },
+                    timeout=15
+                )
+                if title_response.status_code == 200:
+                    try:
+                        result = title_response.json()
+                        ai_title = result.get('choices', [{}])[0].get('message', {}).get('content', '').strip() or "Untitled Conversation"
+                    except Exception:
                         ai_title = "Untitled Conversation"
-                except Exception:
+                else:
+                    print(f"Title generation failed: {title_response.status_code}")
                     ai_title = "Untitled Conversation"
-            else:
+            except requests.RequestException as e:
+                print(f"Network error generating title: {e}")
                 ai_title = "Untitled Conversation"
-            # Optionally: Save with the new title or print it
+
             chat = {"title": ai_title, "messages": messages}
-            with open('history.json', 'w', encoding='utf-8') as file:
-                json.dump(chat, file, indent=4)
-            print(f"\nConversation saved as: {ai_title}")
+            try:
+                with open('history.json', 'w', encoding='utf-8') as file:
+                    json.dump(chat, file, indent=4)
+                print(f"\nConversation saved as: {ai_title}")
+            except OSError as e:
+                print(f"Failed to save conversation: {e}")
 
-
-    
-    if user_input == 'load':
+    elif user_input == 'load':
         try:
             with open('history.json', 'r', encoding='utf-8') as file:
                 data = json.load(file)
@@ -82,6 +91,9 @@ def handle_command(user_input, messages, model, reasoning):
             print("\n[Error] No history file found.")
         except json.JSONDecodeError:
             print("\n[Error] History file is corrupted.")
+        except OSError as e:
+            print(f"\n[Error] Failed to load history: {e}")
+
     return messages, model, reasoning
 
 
@@ -123,7 +135,7 @@ while True:
     
 
     if user_input.startswith('/'):
-        messages, model, reasoning = handle_command(user_input, messages, model, reasoning)
+        messages, model, reasoning = handle_command(user_input, messages, model, reasoning, headers)
         continue
 
 
