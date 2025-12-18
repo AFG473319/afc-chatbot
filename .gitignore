@@ -1,0 +1,20 @@
+# Python virtual environment
+.venv/
+venv/
+ENV/
+
+# Secrets and environment variables
+.env
+*.env
+
+# Python bytecode and cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Cursor settings (Optional: ignore if you don't want to share your IDE config)
+.cursor/
+
+# OS generated files
+.DS_Store
+Thumbs.db
