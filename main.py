@@ -14,6 +14,7 @@ headers = {
     "HTTP-Referer": "https://github.com/AFG473319/afc-chatbot",
     "X-Title": "afc-chatbot"
 }
+load_dotenv()
 api_key = os.getenv("OPENROUTER_API_KEY")
 if api_key:
     headers["Authorization"] = f"Bearer {api_key}"
@@ -112,7 +113,6 @@ def run_chat():
     """Start the interactive chat loop. Separated into a function so importing
     this module in tests won't trigger interactive prompts."""
     init()
-    load_dotenv()
     console = Console()
     messages = []
     api_key = os.getenv("OPENROUTER_API_KEY")
@@ -240,5 +240,5 @@ def run_chat():
             })
 
 
-    if __name__ == "__main__":
-        run_chat()
+if __name__ == "__main__":
+    run_chat()
