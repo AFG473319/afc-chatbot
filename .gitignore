@@ -25,6 +25,14 @@ history.json
 .coverage
 .mypy_cache/
 
+# Packaging/build
+pip-wheel-metadata/
+*.egg-info/
+
+# Local env files
+.env.local
+.env.*
+
 # IDE files
 .vscode/
 .idea/

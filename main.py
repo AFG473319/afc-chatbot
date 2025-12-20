@@ -1,6 +1,14 @@
-import requests
+"""A minimal chatbot CLI using OpenRouter for demo purposes.
+
+This module provides `run_chat()` and `handle_command()` for interactive
+use. Authorization headers are configured at runtime from the environment.
+"""
+
 import os
+import sys
 import json
+
+import requests
 from dotenv import load_dotenv
 from colorama import Fore, Style, init
 from rich.console import Console
@@ -9,104 +17,255 @@ from rich.live import Live
 
 
 # Module-level default headers (safe to import)
-headers = {
+HEADERS = {
     "Content-Type": "application/json",
     "HTTP-Referer": "https://github.com/AFG473319/afc-chatbot",
-    "X-Title": "afc-chatbot"
+    "X-Title": "afc-chatbot",
 }
-load_dotenv()
-api_key = os.getenv("OPENROUTER_API_KEY")
-if api_key:
-    headers["Authorization"] = f"Bearer {api_key}"
 
 
-def handle_command(user_input, messages, model, reasoning, headers):
-    """
-    Handle slash commands. Returns (messages, model, reasoning).
-    """
+def handle_command(user_input: str, messages: list, model: str, reasoning: bool, hdrs: dict):
+    """Handle slash commands. Returns (messages, model, reasoning)."""
     user_input = user_input[1:].strip()
 
     if user_input.startswith('change'):
-        parts = user_input.split(None, 1)
-        if len(parts) > 1 and parts[1].strip():
-            model = parts[1].strip()
-            while True:
-                is_reasoning = input(f"Is {model} a reasoning model?(yes/no): ").strip().lower()
-                if is_reasoning in ('yes', 'y'):
-                    reasoning = True
-                    break
-                elif is_reasoning in ('no', 'n'):
-                    reasoning = False
-                    break
-                elif is_reasoning == 'exit':
-                    exit(1)
-                else:
-                    print("Enter yes or no please.")
-        else:
-            print("Enter a model name please.")
+        return _handle_change(user_input, messages, model, reasoning)
 
-    elif user_input == 'clear':
-        messages = []
+    if user_input == 'clear':
+        return _handle_clear(messages, model, reasoning)
 
-    elif user_input == 'save':
-        if not messages:
-            print("No conversation to save.")
-        else:
-            conversation_text = "\n".join(f"{m['role']}: {m['content']}" for m in messages)
-            title_prompt = [
-                {"role": "system", "content": "You are an assistant that creates titles for conversations. Given the conversation history, provide a concise, descriptive title in a maximum of six words."},
-                {"role": "user", "content": f"Conversation:\n{conversation_text}\n\nPlease provide only the title, nothing else."}
-            ]
-            try:
-                title_response = requests.post(
-                    url="https://openrouter.ai/api/v1/chat/completions",
-                    headers=headers,
-                    json={
-                        "model": model,
-                        "messages": title_prompt,
-                        "stream": False
-                    },
-                    timeout=15
-                )
-                if title_response.status_code == 200:
-                    try:
-                        result = title_response.json()
-                        ai_title = result.get('choices', [{}])[0].get('message', {}).get('content', '').strip() or "Untitled Conversation"
-                    except Exception:
-                        ai_title = "Untitled Conversation"
-                else:
-                    print(f"Title generation failed: {title_response.status_code}")
-                    ai_title = "Untitled Conversation"
-            except requests.RequestException as e:
-                print(f"Network error generating title: {e}")
-                ai_title = "Untitled Conversation"
+    if user_input == 'save':
+        return _handle_save(messages, model, hdrs)
 
-            chat = {"title": ai_title, "messages": messages}
-            try:
-                with open('history.json', 'w', encoding='utf-8') as file:
-                    json.dump(chat, file, indent=4)
-                print(f"\nConversation saved as: {ai_title}")
-            except OSError as e:
-                print(f"Failed to save conversation: {e}")
+    if user_input == 'load':
+        return _handle_load(messages, model, reasoning)
 
-    elif user_input == 'load':
-        try:
-            with open('history.json', 'r', encoding='utf-8') as file:
-                data = json.load(file)
-                
-
-                if isinstance(data, dict) and 'messages' in data:
-                    messages = data['messages']
-                    
-            print("\n[System] Conversation history loaded successfully.")
-        except FileNotFoundError:
-            print("\n[Error] No history file found.")
-        except json.JSONDecodeError:
-            print("\n[Error] History file is corrupted.")
-        except OSError as e:
-            print(f"\n[Error] Failed to load history: {e}")
+    if user_input.startswith('file'):
+        return _handle_file(user_input, messages, model, reasoning)
 
     return messages, model, reasoning
+
+
+def _handle_change(user_input: str, messages: list, model: str, reasoning: bool):
+    """Handle the `/change` command and prompt for reasoning status."""
+    parts = user_input.split(None, 1)
+    if len(parts) > 1 and parts[1].strip():
+        model = parts[1].strip()
+        while True:
+            answer = input(f"Is {model} a reasoning model?(yes/no): ").strip().lower()
+            if answer in ('yes', 'y'):
+                reasoning = True
+                break
+            if answer in ('no', 'n'):
+                reasoning = False
+                break
+            if answer == 'exit':
+                sys.exit(1)
+            print("Enter yes or no please.")
+    else:
+        print("Enter a model name please.")
+
+    return messages, model, reasoning
+
+
+def _handle_clear(_messages: list, model: str, reasoning: bool):
+    """Handle the `/clear` command."""
+    return [], model, reasoning
+
+
+def _make_payload(model: str, messages: list, reasoning: bool) -> dict:
+    """Build the request payload for the chat completion endpoint."""
+    payload = {
+        "model": model,
+        "messages": messages,
+        "stream": True,
+    }
+    if reasoning:
+        payload["reasoning"] = {"effort": "high"}
+    return payload
+
+
+def _send_stream_request(payload: dict, headers: dict, timeout: int = 60):
+    """Send a streaming POST request and return the response object."""
+    return requests.post(
+        url="https://openrouter.ai/api/v1/chat/completions",
+        headers=headers,
+        json=payload,
+        stream=True,
+        timeout=timeout,
+    )
+
+
+def _process_stream_response(response, console: Console) -> str:
+    """Process a streaming `requests` response and render with `rich`.
+
+    Returns the assembled assistant message text.
+    """
+    reasoning_text = ""
+    message_text = ""
+    has_reasoning = False
+
+    with Live(console=console, refresh_per_second=10, auto_refresh=True) as live:
+        for line in response.iter_lines():
+            if not line:
+                continue
+            line = line.decode("utf-8")
+            if not line.startswith("data: "):
+                continue
+            data_str = line[6:]
+            if data_str.strip() == "[DONE]":
+                break
+
+            try:
+                chunk = json.loads(data_str)
+            except json.JSONDecodeError:
+                continue
+
+            if "choices" in chunk and len(chunk["choices"]) > 0:
+                delta = chunk["choices"][0].get("delta", {})
+                updated = False
+
+                # Combine reasoning pieces if present
+                reasoning_piece = delta.get("reasoning") or delta.get("reasoning_content")
+                if reasoning_piece:
+                    reasoning_text += reasoning_piece
+                    has_reasoning = True
+                    updated = True
+
+                content_piece = delta.get("content")
+                if content_piece:
+                    message_text += content_piece
+                    updated = True
+
+                if updated:
+                    if has_reasoning and message_text:
+                        display_text = (
+                            "**REASONING:**\n\n"
+                            f"{reasoning_text}\n\n---\n\n"
+                            "**RESPONSE:**\n\n"
+                            f"{message_text}"
+                        )
+                    elif has_reasoning:
+                        display_text = "**REASONING:**\n\n" + f"{reasoning_text}"
+                    else:
+                        display_text = "**RESPONSE:**\n\n" + f"{message_text}"
+                    live.update(Markdown(display_text))
+
+    return message_text
+
+
+def _handle_save(messages: list, model: str, hdrs: dict):
+    """Handle the `/save` command: generate a title and write history.json."""
+    if not messages:
+        print("No conversation to save.")
+        return messages, model, False
+
+    conversation_lines = [f"{m['role']}: {m['content']}" for m in messages]
+    conversation_text = "\n".join(conversation_lines)
+    ai_title = _generate_title(conversation_text, model, hdrs)
+
+    chat = {"title": ai_title, "messages": messages}
+    try:
+        with open('history.json', 'w', encoding='utf-8') as fh:
+            json.dump(chat, fh, indent=4)
+        print(f"\nConversation saved as: {ai_title}")
+    except OSError as err:
+        print(f"Failed to save conversation: {err}")
+
+    return messages, model, False
+
+
+def _handle_load(messages: list, model: str, reasoning: bool):
+    """Handle the `/load` command: load history.json if present."""
+    try:
+        with open('history.json', 'r', encoding='utf-8') as fh:
+            data = json.load(fh)
+        if isinstance(data, dict) and 'messages' in data:
+            messages = data['messages']
+        print("\n[System] Conversation history loaded successfully.")
+    except FileNotFoundError:
+        print("\n[Error] No history file found.")
+    except json.JSONDecodeError:
+        print("\n[Error] History file is corrupted.")
+    except OSError as err:
+        print(f"\n[Error] Failed to load history: {err}")
+
+    return messages, model, reasoning
+
+
+def _handle_file(user_input: str, messages: list, model: str, reasoning: bool):
+    """Handle the `/file <path>` command and append file contents to messages."""
+    parts = user_input.split(None, 1)
+    if len(parts) > 1:
+        filepath = parts[1].strip()
+        if os.path.exists(filepath):
+            try:
+                with open(filepath, 'r', encoding='utf-8') as fh:
+                    content = fh.read()
+                messages.append(
+                    {
+                        "role": "user",
+                        "content": f"Context from file '{filepath}':\n\n```\n{content}\n```",
+                    }
+                )
+                print(f"{Fore.GREEN}Added {filepath}{Style.RESET_ALL}")
+            except OSError as err:
+                print(f"{Fore.RED}Could not read {filepath}: {err}{Style.RESET_ALL}")
+        else:
+            print(f"{Fore.RED}File not found: {filepath}{Style.RESET_ALL}")
+    else:
+        print(f"{Fore.YELLOW}Usage: /file <path_to_file>{Style.RESET_ALL}")
+
+    return messages, model, reasoning
+
+
+def _generate_title(conversation_text: str, model: str, hdrs: dict) -> str:
+    """Generate a short title for the conversation using the API.
+
+    This helper centralizes network handling and returns a safe title
+    even on failures.
+    """
+    title_prompt = [
+        {
+            "role": "system",
+            "content": (
+                "You are an assistant that creates titles for conversations. "
+                "Given the conversation history, provide a concise, "
+                "descriptive title in a maximum of six words."
+            ),
+        },
+        {
+            "role": "user",
+            "content": (
+                f"Conversation:\n{conversation_text}\n\n"
+                "Please provide only the title, nothing else."
+            ),
+        },
+    ]
+
+    try:
+        title_response = requests.post(
+            url="https://openrouter.ai/api/v1/chat/completions",
+            headers=hdrs,
+            json={"model": model, "messages": title_prompt, "stream": False},
+            timeout=15,
+        )
+    except requests.RequestException:
+        return "Untitled Conversation"
+
+    if title_response.status_code != 200:
+        return "Untitled Conversation"
+
+    try:
+        result = title_response.json()
+        return (
+            result.get("choices", [{}])[0]
+            .get("message", {})
+            .get("content", "")
+            .strip() or "Untitled Conversation"
+        )
+    except (ValueError, KeyError, TypeError):
+        return "Untitled Conversation"
 
 
 def run_chat():
@@ -115,21 +274,23 @@ def run_chat():
     init()
     console = Console()
     messages = []
+    load_dotenv()
     api_key = os.getenv("OPENROUTER_API_KEY")
+    if api_key:
+        HEADERS["Authorization"] = f"Bearer {api_key}"
 
     if not api_key:
         print("ERROR: OPENROUTER_API_KEY environment variable is not set!")
-        return 1
+        return
 
     # Using gpt-oss-120b free model with reasoning enabled as default
     model = "gpt-oss-120b:free"
     reasoning = True
 
-    # Use module-level headers; Authorization (if any) is set at import time
-    global headers
+    # Use module-level headers; Authorization (if any) is set at runtime
 
     print("="*80)
-    print(Fore.YELLOW + "AFC CHATBOT" + Style.RESET_ALL)
+    print(f"{Fore.YELLOW}AFC CHATBOT{Style.RESET_ALL}")
 
     while True:
         user_input = input('='*80 + '\nYou: ')
@@ -137,7 +298,13 @@ def run_chat():
             break
 
         if user_input.startswith('/'):
-            messages, model, reasoning = handle_command(user_input, messages, model, reasoning, headers)
+            messages, model, reasoning = handle_command(
+                user_input,
+                messages,
+                model,
+                reasoning,
+                HEADERS,
+            )
             continue
 
         # Support multi-line input: type additional lines, press Enter on an empty line to finish
@@ -158,86 +325,19 @@ def run_chat():
             "role": "user",
             "content": user_input
         })
-        # Make a streaming request
-        payload ={
-                "model": model,
-                "messages": messages,
-                "stream": True  # Enable streaming
-            }
-        if reasoning:
-            payload['reasoning'] = {'effort': "high"}
-        response = requests.post(
-            url="https://openrouter.ai/api/v1/chat/completions",
-            headers=headers,
-            json=payload,
-            stream=True  # Enable streaming in requests
-        )
+        # Make a streaming request and process it via helpers
+        payload = _make_payload(model, messages, reasoning)
+        response = _send_stream_request(payload, HEADERS, timeout=60)
 
         if response.status_code != 200:
             print(f"Error: Status Code {response.status_code}")
             print("Response:", response.text)
-            exit(1)
+            sys.exit(1)
 
-        # Process streaming response - parse line by line
-        reasoning_text = ""
-        message_text = ""
-        has_reasoning = False
+        message_text = _process_stream_response(response, console)
 
-        # Use Live for real-time markdown rendering
-        with Live(console=console, refresh_per_second=10, auto_refresh=True) as live:
-            for line in response.iter_lines():
-                if line:
-                    line = line.decode('utf-8')
-                    if line.startswith('data: '):
-                        data_str = line[6:]  # Remove 'data: ' prefix
-                        if data_str.strip() == '[DONE]':
-                            break
-
-                        try:
-                            chunk = json.loads(data_str)
-
-                            if "choices" in chunk and len(chunk["choices"]) > 0:
-                                delta = chunk["choices"][0].get("delta", {})
-                                updated = False
-
-                                # Check for reasoning (can appear alongside content)
-                                if "reasoning" in delta and delta.get("reasoning"):
-                                    reasoning_text += delta["reasoning"]
-                                    has_reasoning = True
-                                    updated = True
-
-                                if "reasoning_content" in delta and delta.get("reasoning_content"):
-                                    reasoning_text += delta["reasoning_content"]
-                                    has_reasoning = True
-                                    updated = True
-
-                                # Check for content (can appear alongside reasoning)
-                                if "content" in delta and delta.get("content"):
-                                    message_text += delta["content"]
-                                    updated = True
-
-                                # Update display if we got any new content
-                                if updated:
-                                    if has_reasoning and message_text:
-                                        # Show both reasoning and response when both exist
-                                        display_text = f"**REASONING:**\n\n{reasoning_text}\n\n---\n\n**RESPONSE:**\n\n{message_text}"
-                                    elif has_reasoning:
-                                        # Only show reasoning if response hasn't started yet
-                                        display_text = f"**REASONING:**\n\n{reasoning_text}"
-                                    else:
-                                        # Only show response (no reasoning)
-                                        display_text = f"**RESPONSE:**\n\n{message_text}"
-                                    live.update(Markdown(display_text))
-                        except json.JSONDecodeError as e:
-                            # Log the error for debugging but continue processing
-                            continue
-
-        # Add assistant's response to conversation history
         if message_text:
-            messages.append({
-                "role": "assistant",
-                "content": message_text
-            })
+            messages.append({"role": "assistant", "content": message_text})
 
 
 if __name__ == "__main__":
