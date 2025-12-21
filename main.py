@@ -24,29 +24,29 @@ HEADERS = {
 }
 
 
-def handle_command(user_input: str, messages: list, model: str, reasoning: bool, hdrs: dict):
+def handle_command(user_input: str, messages: list, model: str, reasoning: bool, hdrs: dict, counts: dict):
     """Handle slash commands. Returns (messages, model, reasoning)."""
     user_input = user_input[1:].strip()
 
     if user_input.startswith('change'):
-        return _handle_change(user_input, messages, model, reasoning)
+        return _handle_change(user_input, messages, model, reasoning, counts)
     if user_input == 'clear':
-        return _handle_clear(messages, model, reasoning)
+        return _handle_clear(messages, model, reasoning, counts)
     if user_input == 'save':
-        return _handle_save(messages, model, reasoning, hdrs)
+        return _handle_save(messages, model, reasoning, hdrs, counts)
     if user_input == 'load':
-        return _handle_load(messages, model, reasoning)
+        return _handle_load(messages, model, reasoning, counts)
     if user_input.startswith('file'):
-        return _handle_file(user_input, messages, model, reasoning)
+        return _handle_file(user_input, messages, model, reasoning, counts)
     if user_input == 'new':
-        return new(messages, model, reasoning)
+        return new(messages, model, reasoning, counts)
     if user_input == 'summarize':
         print(f"\n{Fore.CYAN}Conversation Summary:{Style.RESET_ALL}\n")
-        return _summarize_conversation(model, messages, reasoning)
-    return messages, model, reasoning
+        return _summarize_conversation(model, messages, reasoning, counts)
+    return messages, model, reasoning, counts
 
 
-def _handle_change(user_input: str, messages: list, model: str, reasoning: bool):
+def _handle_change(user_input: str, messages: list, model: str, reasoning: bool, counts: dict):
     """Handle the `/change` command and prompt for reasoning status."""
     parts = user_input.split(None, 1)
     if len(parts) > 1 and parts[1].strip():
@@ -65,12 +65,12 @@ def _handle_change(user_input: str, messages: list, model: str, reasoning: bool)
     else:
         print("Enter a model name please.")
 
-    return messages, model, reasoning
+    return messages, model, reasoning, counts
 
 
-def _handle_clear(_messages: list, model: str, reasoning: bool):
+def _handle_clear(_messages: list, model: str, reasoning: bool, counts: dict):
     """Handle the `/clear` command."""
-    return [], model, reasoning
+    return [], model, reasoning, counts
 
 
 def _make_payload(model: str, messages: list, reasoning: bool) -> dict:
@@ -154,17 +154,17 @@ def _process_stream_response(response, console: Console) -> str:
     return message_text
 
 
-def _handle_save(messages: list, model: str, reasoning: bool, hdrs: dict):
+def _handle_save(messages: list, model: str, reasoning: bool, hdrs: dict, counts: dict):
     """Handle the `/save` command: generate a title and write history.json."""
     if not messages:
         print("No conversation to save.")
-        return messages, model, reasoning
+        return messages, model, reasoning, counts
 
     conversation_lines = [f"{m['role']}: {m['content']}" for m in messages]
     conversation_text = "\n".join(conversation_lines)
     ai_title = _generate_title(conversation_text, model, hdrs)
 
-    chat = {"title": ai_title, "messages": messages}
+    chat = {"title": ai_title, "messages": messages, 'counts': counts}
     try:
         with open('history.json', 'w', encoding='utf-8') as fh:
             json.dump(chat, fh, indent=4)
@@ -172,10 +172,10 @@ def _handle_save(messages: list, model: str, reasoning: bool, hdrs: dict):
     except OSError as err:
         print(f"Failed to save conversation: {err}")
 
-    return messages, model, reasoning
+    return messages, model, reasoning, counts
 
 
-def _handle_load(messages: list, model: str, reasoning: bool):
+def _handle_load(messages: list, model: str, reasoning: bool, counts: dict):
     """Handle the `/load` command: load history.json if present."""
     count = 1
     try:
@@ -191,6 +191,7 @@ def _handle_load(messages: list, model: str, reasoning: bool):
             if _to_load.isdigit() and 1 <= int(_to_load) < count:
                 selected = data[int(_to_load) - 1]
                 messages = selected.get('messages', [])
+                counts = selected.get('counts', {'input_count': 0, 'output_count': 0})
         print("\n[System] Conversation history loaded successfully.")
     except FileNotFoundError:
         print("\n[Error] No history file found.")
@@ -199,10 +200,10 @@ def _handle_load(messages: list, model: str, reasoning: bool):
     except OSError as err:
         print(f"\n[Error] Failed to load history: {err}")
 
-    return messages, model, reasoning
+    return messages, model, reasoning, counts
 
 
-def _handle_file(user_input: str, messages: list, model: str, reasoning: bool):
+def _handle_file(user_input: str, messages: list, model: str, reasoning: bool, counts: dict):
     """Handle the `/file <path>` command and append file contents to messages."""
     parts = user_input.split(None, 1)
     if len(parts) > 1:
@@ -225,10 +226,10 @@ def _handle_file(user_input: str, messages: list, model: str, reasoning: bool):
     else:
         print(f"{Fore.YELLOW}Usage: /file <path_to_file>{Style.RESET_ALL}")
 
-    return messages, model, reasoning
+    return messages, model, reasoning, counts
 
 
-def _summarize_conversation(model: str, messages: list, reasoning: bool):
+def _summarize_conversation(model: str, messages: list, reasoning: bool, counts: dict):
     """Create a summarized text representation of the conversation."""
     summary_messages = messages.copy()
     summary_messages.append({
@@ -244,24 +245,24 @@ def _summarize_conversation(model: str, messages: list, reasoning: bool):
         headers=HEADERS,
     )
     _process_stream_response(response, Console())
-    return messages, model, reasoning
+    return messages, model, reasoning, counts
 
 
-def new(messages: list, model: str, reasoning: bool) -> list:
+def new(messages: list, model: str, reasoning: bool, counts: dict) -> list:
     """Clear the conversation and start a new one"""
     should_save = input(
         Fore.RED + "Would you like to save the conversation first? (y/n/cancel)" + Style.RESET_ALL
     )
     while True:
         if should_save.lower().strip() in ('y', 'yes'):
-            _handle_save(messages, model, reasoning, hdrs=HEADERS)
+            _handle_save(messages, model, reasoning, HEADERS, counts)
             print(Fore.GREEN + "Conversation saved." + Style.RESET_ALL)
-            return [], model, reasoning
+            return [], model, reasoning, counts
         if should_save.lower().strip() in ('cancel', 'c'):
             print(Fore.YELLOW + "Operation cancelled." + Style.RESET_ALL)
-            return messages, model, reasoning
+            return messages, model, reasoning, counts
         if should_save.lower().strip() in ('n', 'no'):
-            return [], model, reasoning
+            return [], model, reasoning, counts
         print("Please enter 'y', 'n', or 'cancel'.")
 
 
@@ -321,6 +322,7 @@ def run_chat():
     console = Console()
     messages = []
     load_dotenv()
+    counts = {"input_count": 0, "output_count": 0}
     api_key = os.getenv("OPENROUTER_API_KEY")
     if api_key:
         HEADERS["Authorization"] = f"Bearer {api_key}"
@@ -344,12 +346,13 @@ def run_chat():
             break
 
         if user_input.startswith('/'):
-            messages, model, reasoning = handle_command(
+            messages, model, reasoning, counts = handle_command(
                 user_input,
                 messages,
                 model,
                 reasoning,
                 HEADERS,
+                counts
             )
             continue
 
@@ -366,7 +369,7 @@ def run_chat():
             user_input = "\n".join(lines).strip()
         if not user_input:  # Skip empty inputs
             continue
-
+        counts["input_count"] += 1
         messages.append({
             "role": "user",
             "content": user_input
@@ -383,6 +386,7 @@ def run_chat():
         message_text = _process_stream_response(response, console)
 
         if message_text:
+            counts["output_count"] += 1
             messages.append({"role": "assistant", "content": message_text})
 
 

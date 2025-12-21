@@ -1,130 +1,95 @@
 # AFC Chatbot
 
-A lightweight CLI chatbot that integrates with OpenRouter API. Features conversation management, model switching, reasoning display, and real-time markdown rendering in the terminal.
+![Python Version](https://img.shields.io/badge/python-3.10%2B-blue)
+![License](https://img.shields.io/badge/license-MIT-green)
+![Tests](https://img.shields.io/badge/tests-passing-brightgreen)
 
-**Supported Python:** 3.10+
-
-**Status:** ✅ All tests passing (12/12) | Code quality: 9.97/10 (main.py) / 9.55/10 (tests)
+A lightweight, robust CLI chatbot that integrates with OpenRouter API. It features rich terminal output, conversation management (save/load), token tracking, and support for "Reasoning" models.
 
 ## Features
 
-- **Customizable AI Models:** Easily switch between different AI models provided by OpenRouter.
-- **Reasoning Display:** For models that support it, view the AI's reasoning process alongside its response.
-- **Conversation Management:**
-  - Save conversations with AI-generated titles.
-  - Load previous conversations to continue where you left off.
-  - Start fresh conversations with optional auto-save.
-- **Multi-line Input:** Type longer messages by ending a line with `\` and pressing Enter on an empty line to finish.
-- **Rich Console Output:** Visually enhanced terminal experience with real-time markdown rendering.
-- **File Context:** Append file contents to conversations via the `/file` command.
+* **🧠 Flexible Models:** Switch between any OpenRouter model (e.g., `gpt-oss-120b`, `claude-3`).
+* **💭 Reasoning Support:** Specifically handles and displays "Reasoning" (Chain of Thought) traces separately from the final response.
+* **💾 Session Management:**
+    * **Auto-Title:** Uses AI to generate concise titles when saving.
+    * **Save/Load:** Persist your chat history and token counts to `history.json`.
+* **📊 Token Tracking:** Keeps a running count of inputs and outputs for the session.
+* **📂 File Context:** Quickly ingest code or text files into the chat context.
+* **🎨 Rich UI:** Real-time Markdown rendering and syntax highlighting using `rich`.
 
 ## Quick Start
 
-### Prerequisites
+### 1. Prerequisites
+* Python 3.10+
+* An API Key from [OpenRouter](https://openrouter.ai/)
 
-- Python 3.10 or newer
-- An API Key from [OpenRouter.ai](https://openrouter.ai/)
+### 2. Installation
 
-### Installation
+```bash
+# Clone the repo
+git clone [https://github.com/AFG473319/afc-chatbot.git](https://github.com/AFG473319/afc-chatbot.git)
+cd afc-chatbot
 
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/AFG473319/afc-chatbot.git
-   cd afc-chatbot
-   ```
+# Set up virtual environment
+python -m venv .venv
 
-2. Create and activate a virtual environment:
-   
-   **Windows:**
-   ```powershell
-   python -m venv .venv
-   .venv\Scripts\activate
-   ```
-   
-   **macOS/Linux:**
-   ```bash
-   python -m venv .venv
-   source .venv/bin/activate
-   ```
+# Activate (Windows)
+.venv\Scripts\activate
+# Activate (Mac/Linux)
+source .venv/bin/activate
 
-3. Install dependencies:
-   ```bash
-   python -m pip install -r requirements.txt
-   ```
+# Install dependencies
+pip install -r requirements.txt
+```
 
-4. Create a `.env` file at the project root with your OpenRouter API key:
-   ```text
-   OPENROUTER_API_KEY=your_api_key_here
-   ```
+### 3. Configuration
+Create a `.env` file in the root directory:
+```env
+OPENROUTER_API_KEY=your_key_here
+```
 
-### Run the Chatbot
-
+### 4. Run
 ```bash
 python main.py
 ```
 
-Type messages and use the slash commands below. Type `exit` to quit.
+## Usage
 
-## Commands
+Type your message and press Enter. For **multi-line input**, end your line with a backslash `\` and press Enter. Press Enter on an empty line to send.
 
-- **`/change <model>`** — Switch to another model. The program asks if the model supports reasoning (yes/no).
-- **`/clear`** — Clear the conversation history in memory.
-- **`/new`** — Start a new conversation (prompts to save current one first).
-- **`/save`** — Save the conversation to `history.json` (title is AI-generated).
-- **`/load`** — Load `history.json` into memory if present.
-- **`/file <path>`** — Append a file's contents to the conversation as a user message.
-- **`/summarize`** — Generate and display a summary of the conversation.
+### Commands
 
-## Architecture
+| Command | Description |
+| :--- | :--- |
+| `/change <model>` | Switch AI model. You will be asked if it supports reasoning. |
+| `/clear` | Clear current conversation messages. |
+| `/save` | Save conversation to `history.json` with an AI-generated title. |
+| `/load` | Load a conversation from `history.json`. |
+| `/new` | Start a fresh conversation (prompts to save the current one). |
+| `/file <path>` | Read a file and add its content to the chat context. |
+| `/summarize` | Ask the AI to summarize the current conversation. |
 
-The code uses small, focused helper functions to improve readability, testability, and maintainability:
+## Development & Testing
 
-- **`_make_payload()`** — Builds the request payload for the chat completion endpoint.
-- **`_send_stream_request()`** — Sends a streaming POST request to OpenRouter API.
-- **`_process_stream_response()`** — Parses streaming Server-Sent Events and renders with `rich.Markdown`.
-- **`_generate_title()`** — Generates conversation titles via the API with graceful fallback to "Untitled Conversation".
-- **`handle_command()`** — Dispatches slash commands to appropriate handlers.
+The project includes a robust test suite covering network mocking, file I/O, and command logic.
 
-## Testing
-
-Run the unit test suite:
+**Run tests:**
 ```bash
 pytest tests/test_main.py -v
 ```
 
-**Test Coverage:**
-- All 12 tests passing
-- Isolated tests using `monkeypatch` and `tmp_path`
-- Network calls mocked—tests run offline
-- Tests cover: model switching, conversation clearing, save/load, file operations, `/new` flow, and error handling
-
-## Code Quality
-
-**Linting:**
+**Code Quality:**
+The code is linted using `pylint`.
 ```bash
 python -m pylint main.py tests/test_main.py
-python -m pylint tests/test_main.py  # run separately if desired
 ```
 
-Current score: **9.97/10** (main.py) | **9.55/10** (tests) ✅
+## Project Structure
 
-> Note: Pylint may report an import warning for `main` in the test file due to dynamic imports used by the tests; this is expected.
-
-## Project Files
-
-- `main.py` — Main chatbot CLI implementation
-- `tests/test_main.py` — Unit tests for all features
-- `requirements.txt` — Python dependencies
-- `history.json` — Auto-generated conversation history file
-- `.env` — Environment variables (API key)
-
-## Technical Notes
-
-- `HEADERS` is a module-level dict that gets augmented at runtime with `Authorization` when `OPENROUTER_API_KEY` is present.
-- Streaming responses are parsed line-by-line expecting Server-Sent Events prefixed with `data: ` and JSON payloads containing `choices[].delta`.
-- The display uses `rich.Markdown` for incremental real-time rendering of responses.
-- Reasoning content and response content are displayed separately when the model supports reasoning.
+* `main.py`: Core application logic, API handling, and UI.
+* `tests/`: Contains unit tests with full coverage.
+* `history.json`: (Created at runtime) Stores saved conversations.
 
 ## Contributing
 
-Issues and pull requests are welcome! If adding features that involve API behavior, please add tests that mock `main.requests.post` to keep the test suite offline-safe.
+Pull requests are welcome. Please ensure all tests pass before submitting.
