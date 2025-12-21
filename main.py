@@ -30,19 +30,19 @@ def handle_command(user_input: str, messages: list, model: str, reasoning: bool,
 
     if user_input.startswith('change'):
         return _handle_change(user_input, messages, model, reasoning)
-
     if user_input == 'clear':
         return _handle_clear(messages, model, reasoning)
-
     if user_input == 'save':
-        return _handle_save(messages, model, hdrs)
-
+        return _handle_save(messages, model, reasoning, hdrs)
     if user_input == 'load':
         return _handle_load(messages, model, reasoning)
-
     if user_input.startswith('file'):
         return _handle_file(user_input, messages, model, reasoning)
-
+    if user_input == 'new':
+        return new(messages, model, reasoning)
+    if user_input == 'summarize':
+        print(f"\n{Fore.CYAN}Conversation Summary:{Style.RESET_ALL}\n")
+        return _summarize_conversation(model, messages, reasoning)
     return messages, model, reasoning
 
 
@@ -154,11 +154,11 @@ def _process_stream_response(response, console: Console) -> str:
     return message_text
 
 
-def _handle_save(messages: list, model: str, hdrs: dict):
+def _handle_save(messages: list, model: str, reasoning: bool, hdrs: dict):
     """Handle the `/save` command: generate a title and write history.json."""
     if not messages:
         print("No conversation to save.")
-        return messages, model, False
+        return messages, model, reasoning
 
     conversation_lines = [f"{m['role']}: {m['content']}" for m in messages]
     conversation_text = "\n".join(conversation_lines)
@@ -172,16 +172,25 @@ def _handle_save(messages: list, model: str, hdrs: dict):
     except OSError as err:
         print(f"Failed to save conversation: {err}")
 
-    return messages, model, False
+    return messages, model, reasoning
 
 
 def _handle_load(messages: list, model: str, reasoning: bool):
     """Handle the `/load` command: load history.json if present."""
+    count = 1
     try:
         with open('history.json', 'r', encoding='utf-8') as fh:
             data = json.load(fh)
         if isinstance(data, dict) and 'messages' in data:
-            messages = data['messages']
+            messages = data.get('messages', [])
+        elif isinstance(data, list):
+            for history in data:
+                print(f"\nConversation {count}: {history['title']}\n")
+                count += 1
+            _to_load = input("Which conversation to load from?")
+            if _to_load.isdigit() and 1 <= int(_to_load) < count:
+                selected = data[int(_to_load) - 1]
+                messages = selected.get('messages', [])
         print("\n[System] Conversation history loaded successfully.")
     except FileNotFoundError:
         print("\n[Error] No history file found.")
@@ -217,6 +226,43 @@ def _handle_file(user_input: str, messages: list, model: str, reasoning: bool):
         print(f"{Fore.YELLOW}Usage: /file <path_to_file>{Style.RESET_ALL}")
 
     return messages, model, reasoning
+
+
+def _summarize_conversation(model: str, messages: list, reasoning: bool):
+    """Create a summarized text representation of the conversation."""
+    summary_messages = messages.copy()
+    summary_messages.append({
+        "role": "user",
+        "content": (
+            "You are an assistant that summarizes conversations. "
+            "Provide a concise summary highlighting key points discussed."
+        )
+    })
+    payload = _make_payload(model, summary_messages, reasoning)
+    response = _send_stream_request(
+        payload=payload,
+        headers=HEADERS,
+    )
+    _process_stream_response(response, Console())
+    return messages, model, reasoning
+
+
+def new(messages: list, model: str, reasoning: bool) -> list:
+    """Clear the conversation and start a new one"""
+    should_save = input(
+        Fore.RED + "Would you like to save the conversation first? (y/n/cancel)" + Style.RESET_ALL
+    )
+    while True:
+        if should_save.lower().strip() in ('y', 'yes'):
+            _handle_save(messages, model, reasoning, hdrs=HEADERS)
+            print(Fore.GREEN + "Conversation saved." + Style.RESET_ALL)
+            return [], model, reasoning
+        if should_save.lower().strip() in ('cancel', 'c'):
+            print(Fore.YELLOW + "Operation cancelled." + Style.RESET_ALL)
+            return messages, model, reasoning
+        if should_save.lower().strip() in ('n', 'no'):
+            return [], model, reasoning
+        print("Please enter 'y', 'n', or 'cancel'.")
 
 
 def _generate_title(conversation_text: str, model: str, hdrs: dict) -> str:

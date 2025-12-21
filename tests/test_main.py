@@ -144,3 +144,80 @@ def test_file_command_appends_file_content(monkeypatch, tmp_path):
     assert last['role'] == 'user'
     assert "Context from file 'ctx.txt':" in last['content']
     assert 'Hello from file' in last['content']
+
+
+def test_new_command_clears_messages(monkeypatch):
+    """`/new` clears messages when user chooses 'n' (no save)."""
+    main = reload_main(monkeypatch)
+    inputs = iter(["n"])
+    monkeypatch.setattr('builtins.input', lambda prompt="": next(inputs))
+
+    messages_in = [{'role': 'user', 'content': 'hello'}]
+    messages_out, _, _ = main.handle_command('/new', messages_in, 'm', False, main.HEADERS)
+
+    assert messages_out == []
+
+
+def test_new_command_saves_then_clears(monkeypatch, tmp_path):
+    """`/new` saves conversation when user chooses 'y' (yes)."""
+    main = reload_main(monkeypatch)
+    messages = [{'role': 'user', 'content': 'hello'}]
+
+    fake_resp = types.SimpleNamespace(
+        status_code=200,
+        json=lambda: {'choices': [{'message': {'content': 'New Conversation'}}]},
+    )
+
+    monkeypatch.setattr(
+        main,
+        'requests',
+        types.SimpleNamespace(
+            post=lambda *a, **k: fake_resp,
+            RequestException=requests.RequestException,
+        ),
+    )
+
+    inputs = iter(["yes"])
+    monkeypatch.setattr('builtins.input', lambda prompt="": next(inputs))
+    monkeypatch.chdir(tmp_path)
+
+    messages_out, _, _ = main.handle_command('/new', messages, 'm', False, main.HEADERS)
+
+    assert messages_out == []
+    p = tmp_path / 'history.json'
+    assert p.exists()
+    data = json.loads(p.read_text(encoding='utf-8'))
+    assert data['title'] == 'New Conversation'
+
+
+def test_new_command_cancel(monkeypatch):
+    """`/new` with 'cancel' keeps original messages."""
+    main = reload_main(monkeypatch)
+    inputs = iter(["cancel"])
+    monkeypatch.setattr('builtins.input', lambda prompt="": next(inputs))
+
+    messages_in = [{'role': 'user', 'content': 'hello'}]
+    messages_out, _, _ = main.handle_command('/new', messages_in, 'm', False, main.HEADERS)
+
+    assert messages_out == messages_in
+
+
+def test_unknown_command_returns_unchanged_state(monkeypatch):
+    """Unknown commands return the state unchanged."""
+    main = reload_main(monkeypatch)
+
+    messages = [{'role': 'user', 'content': 'test'}]
+    model = 'test-model'
+    reasoning = True
+
+    messages_out, model_out, reasoning_out = main.handle_command(
+        '/unknown-command',
+        messages,
+        model,
+        reasoning,
+        main.HEADERS,
+    )
+
+    assert messages_out == messages
+    assert model_out == model
+    assert reasoning_out == reasoning
