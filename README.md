@@ -1,7 +1,6 @@
 # AFC Chatbot
 
 ![Python Version](https://img.shields.io/badge/python-3.10%2B-blue)
-![License](https://img.shields.io/badge/license-MIT-green)
 ![Tests](https://img.shields.io/badge/tests-passing-brightgreen)
 
 A lightweight, robust CLI chatbot that integrates with OpenRouter API. It features rich terminal output, conversation management (save/load), token tracking, and support for "Reasoning" models.
